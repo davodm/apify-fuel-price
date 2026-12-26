@@ -1,11 +1,10 @@
 {
   "actorSpecification": 1,
-  "name": "fuel-price-average",
+  "name": "apify-fuel-price",
   "title": "UK Fuel Price Averages (Petrol & Diesel)",
   "description": "Get the current UK national average petrol and diesel prices as clean JSON: GBP per litre, with source timestamp. No browser, 1-hour cache.",
   "version": "0.1",
-  "dockerfile": "./Dockerfile",
-  "readme": "./README.md",
+  "buildTag": "latest",
   "input": "./input_schema.json",
   "output": "./output_schema.json",
   "storages": {
