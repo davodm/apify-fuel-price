@@ -1,201 +1,116 @@
-# Apify Fuel Price
+# UK Fuel Price Averages (Petrol & Diesel)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://docs.python.org/3.12/)
-[![Apify](https://img.shields.io/badge/platform-Apify-00A2E0?logo=apify&logoColor=white)](https://apify.com/)
+Get the **current UK national average price of unleaded petrol and diesel** as one small, clean JSON record. Prices are in **GBP per litre**, with the upstream "last updated" timestamp. No browser, no proxies, no API key. A typical run finishes in a few seconds.
 
-**Apify Actor (Python)** for **national average** unleaded petrol and diesel prices. **The United Kingdom is supported today**; the codebase is structured so **more countries can be added** without breaking the API. Includes a **1-hour cache** (named key-value store) and a **compact JSON** row on the default dataset with **explicit currency and volume unit** so values are never ambiguous (e.g. litre vs gallon).
+Use it to feed dashboards, trigger price alerts, track fuel cost in logistics or fleet tools, or give an AI agent a live fuel-price lookup.
 
----
+## What does this Actor do?
 
-## Table of contents
+- Reads the UK national average **unleaded petrol** and **diesel** prices from public pages published by [PetrolPrices.co.uk](https://petrolprices.co.uk/uk-fuel-prices-live.php).
+- Falls back automatically to the public data feed behind [PetrolPrices.com](https://www.petrolprices.com/latest-fuel-price-data-across-the-uk/) if the primary page fails or changes.
+- Converts the source's pence per litre to **pounds per litre**, so values are never ambiguous.
+- Caches the result for **1 hour**, so repeated runs are fast and don't hit the source needlessly.
+- Writes exactly **one item** to the default dataset. Export it as JSON, CSV, Excel, or read it through the Apify API.
 
-- [Why this exists](#why-this-exists)
-- [Features](#features)
-- [Roadmap](#roadmap)
-- [Requirements](#requirements)
-- [Deploy on Apify](#deploy-on-apify)
-- [Input](#input)
-- [Output (default dataset)](#output-default-dataset)
-- [Data sources](#data-sources)
-- [Caching](#caching)
-- [Local development](#local-development)
-- [Testing](#testing)
-- [Disclaimer](#disclaimer)
-- [License](#license)
-- [References](#references)
-
----
-
-## Why this exists
-
-Fuel price averages move often. This Actor gives you a **small, stable JSON** payload suitable for dashboards, alerts, or downstream pipelines—without running a browser—by reading the same public pages and sheet endpoints a normal visitor would hit.
-
----
-
-## Features
-
-- **Multi-country direction:** built to support **more countries over time**; **only `uk` is wired today** (see [`SUPPORTED_COUNTRIES`](src/config.py) and fetchers under `src/fetchers/`).
-- **Pricing contract:** each supported country has its own ISO **`currency`** and **`volumeUnit`**; **`petrol`** and **`diesel`** are always that currency's **major unit** per that volume (no cents/pence field—local quoting is normalized in code). **UK today:** sources use pence/litre; output is pounds per litre with `currency: GBP`.
-- **Case-insensitive input:** `uk`, `UK`, `Uk`, etc. (validated in [`.actor/input_schema.json`](.actor/input_schema.json)).
-- **Upstream HTTP:** each GET uses a **10 second** timeout ([`src/config.py`](src/config.py)); UK fallback **fetches both gviz endpoints in parallel** so each request is still bounded by that timeout.
-- **Resilient fetch:** primary HTML from [PetrolPrices.co.uk](https://petrolprices.co.uk/uk-fuel-prices-live.php), fallback to public **Google Visualization** JSON used by [PetrolPrices.com](https://www.petrolprices.com/latest-fuel-price-data-across-the-uk/).
-- **Cache:** 1-hour TTL in a **named** key-value store (see [Caching](#caching)); **no cache metadata** in the dataset row (TTL uses `fetchedAt` in KV only).
-- **Docker:** [`Dockerfile`](Dockerfile) based on [`apify/actor-python:3.12`](https://docs.apify.com/sdk/python/docs/overview) for parity with Apify Cloud.
-
----
-
-## Roadmap
-
-- **Near term:** add more `country` values, fetchers, and [`COUNTRY_OUTPUT_PRICING`](src/config.py) entries (`currency` + `volumeUnit`); extend `_parsed_to_output_record` in [`src/services/fuel_service.py`](src/services/fuel_service.py) so each locale normalizes to major currency per volume.
-- **Input schema:** will gain new `enum` / `pattern` values as countries ship; today it only accepts UK codes.
-
----
-
-## Requirements
-
-| Context | Notes |
-|---------|--------|
-| **Apify Cloud** | Matches the Dockerfile (Python 3.12). |
-| **Local `python -m src.main`** | **Python 3.10+** recommended (Apify SDK / Crawlee expectations). |
-| **Tests** | Parser tests are offline. **Live HTTP** tests need network (see [Testing](#testing)). |
-
-Optional: [Apify CLI](https://docs.apify.com/cli) for `apify run` / deploy workflows.
-
----
-
-## Deploy on Apify
-
-1. Push this repository to GitHub (or upload the project).
-2. In [Apify Console](https://console.apify.com/), create an Actor from the Git repository (or `apify push` if you use the CLI).
-3. Set **build** to use the root [`Dockerfile`](Dockerfile) and run with default memory as needed.
-
-After the first run, inspect the **default dataset** for the JSON row described below.
-
----
+Only the United Kingdom (`uk`) is supported today. The output format already includes `currency` and `volumeUnit`, so more countries can be added without breaking existing integrations.
 
 ## Input
 
-Defined in [`.actor/input_schema.json`](.actor/input_schema.json) (validated by Apify before the run starts).
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `country` | string | yes | Country code. Only `uk` is supported. Case-insensitive (`uk`, `UK`, `Uk`). Default: `uk`. |
+
+Example input:
+
+```json
+{ "country": "uk" }
+```
+
+## Output
+
+One record per successful run, in the default dataset:
+
+```json
+{
+  "country": "uk",
+  "petrol": 1.475,
+  "diesel": 1.793,
+  "currency": "GBP",
+  "volumeUnit": "litre",
+  "lastUpdate": "2026-12-26T15:13:00Z"
+}
+```
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `country` | string | **UK today**; more countries planned. Case-insensitive (`uk`, `UK`, …). Pattern: `^[Uu][Kk]$`. |
+| `country` | string | Lowercase country code (`uk`). |
+| `petrol` | number | National average unleaded price, in the **major unit** of `currency` per `volumeUnit` (pounds per litre, not pence). |
+| `diesel` | number | National average diesel price, same unit as `petrol`. |
+| `currency` | string | ISO 4217 currency code (`GBP`). |
+| `volumeUnit` | string | Volume the price refers to (`litre`). |
+| `lastUpdate` | string | ISO 8601 UTC time the source data was last updated. If the source doesn't state one, the fetch time is used. |
 
----
+The same record is also saved to the key-value store under the key `OUTPUT`.
 
-## Output (default dataset)
+**Errors:** if the country is unsupported or both sources fail, the dataset gets one item with `error` (`unsupported_country` or `upstream_failed`), `message`, and `country`, and the run is marked as failed.
 
-Apify Console **Output** tab and API run `output` links are driven by [`.actor/output_schema.json`](.actor/output_schema.json); dataset field metadata and the results table use [`.actor/dataset_schema.json`](.actor/dataset_schema.json) ([output schema](https://docs.apify.com/platform/actors/development/actor-definition/output-schema), [dataset schema](https://docs.apify.com/platform/actors/development/actor-definition/dataset-schema)).
+## How to use it
 
-Each **successful** run appends **one object** to the **default dataset**.
+1. Open the Actor in [Apify Console](https://console.apify.com/) and click **Start**. The default input already works.
+2. Open the **Output** tab, or download the dataset in your preferred format.
+3. To get fresh prices on a schedule, add a [Schedule](https://docs.apify.com/platform/schedules) (for example hourly or daily). Data changes slowly, so more than once per hour has no benefit because of the cache.
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `country` | string | Normalized lowercase code (`uk` today). |
-| `petrol` | number | National average unleaded: **major unit** of `currency` per `volumeUnit`. |
-| `diesel` | number | National average diesel, same units as `petrol`. |
-| `currency` | string | ISO 4217 code for how to read the two prices (e.g. UK **`GBP`**, future regions their own code). |
-| `volumeUnit` | string | Volume basis for the “per” price (UK: **`litre`**). |
-| `lastUpdate` | string | ISO-8601 UTC: upstream “last updated” when parseable, otherwise the fetch time. |
+### Call it from code
 
-**Convention:** `petrol` and `diesel` use the **major ISO 4217 unit** of `currency` per `volumeUnit` (e.g. GBP as pounds, USD as dollars—not pence or cents as the numeric scale). Each country's pipeline converts local quoting to that scale. **UK:** public sources use pence/litre; the Actor outputs **pounds per litre** with `currency: GBP`.
+```python
+from apify_client import ApifyClient
 
-**Caching:** TTL bookkeeping uses a `fetchedAt` field **only inside the named key-value store**, not in the dataset payload.
+client = ApifyClient("<YOUR_APIFY_TOKEN>")
+run = client.actor("davod/apify-fuel-price").call(run_input={"country": "uk"})
+item = client.dataset(run["defaultDatasetId"]).list_items().items[0]
+print(item["petrol"], item["diesel"], item["currency"], "per", item["volumeUnit"])
+```
 
-**Errors:** On failure you may still get **one** dataset item with `error`, `message`, and `country`, and the run is marked failed.
+Other options: the [Apify API](https://docs.apify.com/api/v2), [integrations](https://docs.apify.com/platform/integrations) (Zapier, Make, n8n, Google Sheets, webhooks), and the [Apify MCP server](https://docs.apify.com/platform/integrations/mcp) for AI agents.
 
----
+## FAQ
 
-## Data sources
+**How much does it cost?**
+The Actor is lightweight (128 MB, no browser), so each run uses a very small amount of platform usage. It is covered by the free monthly Apify credits.
 
-1. **Primary:** [PetrolPrices.co.uk — UK Fuel Prices Live](https://petrolprices.co.uk/uk-fuel-prices-live.php) (HTML; includes “Data feed last updated”).
-2. **Fallback:** Public `gviz/tq` JSON for the same spreadsheet surfaced on [PetrolPrices.com — Latest fuel price data](https://www.petrolprices.com/latest-fuel-price-data-across-the-uk/).
+**Is the price per litre in pounds or pence?**
+Pounds. `1.475` means £1.475 per litre (147.5p). The source quotes pence; the Actor converts it.
 
-No headless browser in v1. If both paths break, consider a Playwright-based fallback in a future version.
+**How fresh is the data?**
+Results are cached for 1 hour. `lastUpdate` shows when the upstream source last refreshed.
 
----
+**Are these prices for a single station or region?**
+No. They are UK-wide national averages, not station-level prices.
 
-## Caching
+**Which countries are supported?**
+Only the UK for now. The output includes `currency` and `volumeUnit` so other countries can be added without changing the format.
 
-| Item | Value |
-|------|--------|
-| **Store name** | `fuel-price-actor-cache` (see [`src/config.py`](src/config.py)) |
-| **Key** | `fuel_avg_<country>` (e.g. `fuel_avg_uk`) |
-| **TTL** | 1 hour, enforced in [`src/cache.py`](src/cache.py) |
+**Is it legal to use this data?**
+The Actor reads publicly available pages. You are responsible for complying with the source websites' terms of use and applicable law. Averages can change or be revised at any time. This Actor is not affiliated with PetrolPrices.co.uk or PetrolPrices.com.
 
-The named store is shared across runs for your Apify account (unlike an ephemeral default store per run).
-
----
+**Something broke or I need another country.**
+Open an issue in the Actor's **Issues** tab in Apify Console.
 
 ## Local development
 
-```bash
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-```
-
-Create `storage/key_value_stores/default/INPUT.json`:
-
-```json
-{ "country": "UK" }
-```
-
-Run the Actor (Python **3.10+** locally; otherwise use Apify Cloud / Docker):
+Requires Python 3.11+ (Apify SDK 4.x).
 
 ```bash
-python -m src.main
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+mkdir -p storage/key_value_stores/default
+echo '{ "country": "uk" }' > storage/key_value_stores/default/INPUT.json
+python -m src.main          # or: apify run --purge
+pytest -v -m "not integration"   # offline tests; drop the marker to include live HTTP tests
 ```
 
-Results are written under `storage/datasets/default/`. To reset local storages when using the Apify CLI:
-
-```bash
-apify run --purge
-```
-
----
-
-## Testing
-
-```bash
-pytest -v
-```
-
-- **Default run** includes **live HTTP** tests in [`tests/test_integration_live.py`](tests/test_integration_live.py) (marked `integration`, **network required**).
-- **Offline / CI:** GitHub Actions runs `pytest -v -m "not integration"`. Locally you can do the same if you are offline.
-
-```bash
-pytest -v -m "not integration"
-```
-
-Print live responses:
-
-```bash
-pytest -v -s tests/test_integration_live.py
-```
-
-Print the **exact dataset JSON shape** (fixture-based, offline):
-
-```bash
-pytest -v -s tests/test_actor_output_contract.py
-```
-
----
-
-## Disclaimer
-
-This project **reads publicly available** pages and sheet endpoints. You are responsible for complying with **terms of use**, **robots.txt**, and **applicable law** where you run the Actor. The software is provided **as-is**; average prices and upstream markup can change at any time. This repository is **not** affiliated with PetrolPrices.co.uk, PetrolPrices.com, or any other websites.
-
----
+Results are written to `storage/datasets/default/`.
 
 ## License
 
-This project is released under the **[MIT License](https://opensource.org/licenses/MIT)**. The full legal text is in [`LICENSE`](LICENSE).
-
----
-
-## References
-
-- [Apify SDK for Python — Overview](https://docs.apify.com/sdk/python/docs/overview)
-- [Actor input schema specification](https://docs.apify.com/platform/actors/development/actor-definition/input-schema/specification/v1)
+[MIT](LICENSE)

@@ -1,6 +1,6 @@
 # Apify Python Actor base image (includes runtime conventions for the platform).
 # See: https://docs.apify.com/sdk/python/docs/overview
-FROM apify/actor-python:3.12
+FROM apify/actor-python:3.13
 
 COPY requirements.txt ./
 
